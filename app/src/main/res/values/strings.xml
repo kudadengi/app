@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Куда Деньги</string>
+    <string name="service_label">Чтение уведомлений о тратах</string>
+</resources>
