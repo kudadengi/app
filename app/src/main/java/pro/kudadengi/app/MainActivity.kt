@@ -58,15 +58,15 @@ class MainActivity : AppCompatActivity() {
         }
         render()
         // Синхронизируем подписку с сервером (в т.ч. после возврата из оплаты).
-        Uploader.subStatus(this) { until ->
-            if (until != store.proUntil()) {
-                store.setProUntil(until)
-                if (until > 0 && store.pendingOrder() != null) {
-                    store.setPendingOrder("")
-                    Toast.makeText(this, "Pro активирован. Спасибо!", Toast.LENGTH_LONG).show()
-                }
-                render()
+        Uploader.subStatus(this) { until, status ->
+            val changed = until != store.proUntil() || status != store.lastSub()
+            store.setProUntil(until)
+            store.setLastSub(status)
+            if (until > 0 && store.pendingOrder() != null) {
+                store.setPendingOrder("")
+                Toast.makeText(this, "Pro активирован. Спасибо!", Toast.LENGTH_LONG).show()
             }
+            if (changed) render()
         }
     }
 
@@ -135,6 +135,15 @@ class MainActivity : AppCompatActivity() {
             col.addView(warnCard(
                 "Больше суток тишина",
                 "От банков давно не приходили уведомления. Проверь, что доступ включён и приложение не в экономии батареи.",
+                null
+            ) {})
+        }
+
+        // Анти-фрод: устройство сверх лимита аккаунта (3) — Pro тут не действует.
+        if (store.lastSub() == "device_limit") {
+            col.addView(warnCard(
+                "Слишком много устройств",
+                "На этом аккаунте уже максимум устройств с Pro (3). Зайди с основного телефона или отвяжи неиспользуемое.",
                 null
             ) {})
         }
@@ -501,12 +510,18 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Введи почту и пароль от 6 символов", Toast.LENGTH_SHORT).show()
             return
         }
-        Uploader.auth(this, mode, e, pass) { ok, err, until ->
+        Uploader.auth(this, mode, e, pass) { ok, err, until, status ->
             if (ok) {
                 store.setAccountEmail(e)
-                if (until > 0) store.setProUntil(until)
+                store.setProUntil(until)
+                store.setLastSub(status ?: "")
                 dlg.dismiss()
-                Toast.makeText(this, if (until > 0) "Готово — Pro восстановлен" else "Готово, вошёл как $e", Toast.LENGTH_LONG).show()
+                val msg = when {
+                    until > 0 -> "Готово — Pro восстановлен"
+                    status == "device_limit" -> "Вошёл как $e. Но на аккаунте уже максимум устройств с Pro (3)."
+                    else -> "Готово, вошёл как $e"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 render()
             } else {
                 Toast.makeText(this, err ?: "Не получилось", Toast.LENGTH_LONG).show()

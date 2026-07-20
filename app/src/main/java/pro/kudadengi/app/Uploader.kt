@@ -103,14 +103,14 @@ object Uploader {
         }.start()
     }
 
-    /** Статус подписки с сервера. onResult(proUntilMs) на главном потоке; 0 если Pro неактивен. */
-    fun subStatus(ctx: Context, onResult: (Long) -> Unit) {
+    /** Статус подписки. onResult(proUntilMs, status) на главном потоке; until=0 если Pro неактивен. */
+    fun subStatus(ctx: Context, onResult: (Long, String) -> Unit) {
         val base = BuildConfig.COLLECTOR_URL
         val main = Handler(Looper.getMainLooper())
-        if (base.isBlank()) { onResult(0L); return }
+        if (base.isBlank()) { onResult(0L, ""); return }
         val device = anonId(ctx)
         Thread {
-            var until = 0L
+            var until = 0L; var status = ""
             try {
                 val c = URL("$base/sub/status?device=$device").openConnection() as HttpURLConnection
                 c.connectTimeout = 8000; c.readTimeout = 8000
@@ -119,33 +119,35 @@ object Uploader {
                 c.disconnect()
                 if (text != null) {
                     val o = JSONObject(text)
+                    status = o.optString("status", "")
                     if (o.optBoolean("pro", false)) until = o.optLong("expires_ms", 0L)
                 }
             } catch (e: Exception) { Log.w("Uploader", "substatus fail: ${e.message}") }
-            main.post { onResult(until) }
+            main.post { onResult(until, status) }
         }.start()
     }
 
     /** Регистрация/вход. mode = "register" | "login". onResult(ok, errorOrNull, proUntilMs) на главном потоке. */
-    fun auth(ctx: Context, mode: String, email: String, password: String, onResult: (Boolean, String?, Long) -> Unit) {
+    fun auth(ctx: Context, mode: String, email: String, password: String, onResult: (Boolean, String?, Long, String?) -> Unit) {
         val base = BuildConfig.COLLECTOR_URL
         val main = Handler(Looper.getMainLooper())
-        if (base.isBlank()) { onResult(false, "нет связи с сервером", 0L); return }
+        if (base.isBlank()) { onResult(false, "нет связи с сервером", 0L, null); return }
         val device = anonId(ctx)
         Thread {
-            var ok = false; var err: String? = "Не удалось подключиться"; var until = 0L
+            var ok = false; var err: String? = "Не удалось подключиться"; var until = 0L; var status: String? = null
             try {
                 val body = JSONObject().put("email", email).put("password", password).put("device", device)
                 val (code, text) = postWithCode("$base/auth/$mode", body)
                 if (text != null) {
                     val o = JSONObject(text)
+                    status = o.optString("status", null)
                     if (code in 200..299 && o.optBoolean("ok", false)) {
                         ok = true; err = null
                         if (o.optBoolean("pro", false)) until = o.optLong("expires_ms", 0L)
                     } else err = o.optString("error", "Ошибка ($code)")
                 }
             } catch (e: Exception) { Log.w("Uploader", "auth fail: ${e.message}") }
-            main.post { onResult(ok, err, until) }
+            main.post { onResult(ok, err, until, status) }
         }.start()
     }
 

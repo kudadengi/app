@@ -52,6 +52,10 @@ class Store(ctx: Context) {
     fun accountEmail(): String? = sp.getString("account_email", null)?.ifBlank { null }
     fun setAccountEmail(e: String) = sp.edit().putString("account_email", e).apply()
 
+    // Последний статусный ответ сервера по подписке (none/expired/device_limit/active) — для UI.
+    fun lastSub(): String = sp.getString("last_sub", "") ?: ""
+    fun setLastSub(s: String) = sp.edit().putString("last_sub", s).apply()
+
     /** Банк, за которым следим бесплатно (первый пойманный). */
     fun primaryBank(): String? = sp.getString("primary_bank", null)
 
