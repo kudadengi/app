@@ -54,6 +54,17 @@ class MainActivity : AppCompatActivity() {
             requestPostNotifications()
         }
         render()
+        // Синхронизируем подписку с сервером (в т.ч. после возврата из оплаты).
+        Uploader.subStatus(this) { until ->
+            if (until != store.proUntil()) {
+                store.setProUntil(until)
+                if (until > 0 && store.pendingOrder() != null) {
+                    store.setPendingOrder("")
+                    Toast.makeText(this, "Pro активирован. Спасибо!", Toast.LENGTH_LONG).show()
+                }
+                render()
+            }
+        }
     }
 
     private fun render() {
@@ -148,7 +159,7 @@ class MainActivity : AppCompatActivity() {
                 if (more) "У тебя несколько банков" else "Собери все банки вместе",
                 if (more) "Бесплатно показываем один банк. Pro соберёт все твои карты в одну картину и включит AI-советник."
                 else "Pro покажет все твои банки вместе, разложит траты по категориям и подскажет, где утекают деньги.",
-                "Что даёт Pro"
+                "Оформить Pro — $priceYear"
             ) { openPro() })
         }
 
@@ -312,9 +323,28 @@ class MainActivity : AppCompatActivity() {
     private fun linkText(label: String, onClick: () -> Unit): TextView =
         text(label, 14f, green, bold = true, gravity = Gravity.CENTER).apply { setOnClickListener { onClick() } }
 
+    private val priceYear = "990 ₽/год"
+
     private fun openPro() {
-        Uploader.event(this, "pro_view")
-        openUrl("https://kudadengi.pro/#connect")
+        if (store.isPro()) {
+            val until = store.proUntilHuman()
+            Toast.makeText(this, if (until.isNotBlank()) "Pro активен до $until" else "Pro активен", Toast.LENGTH_SHORT).show()
+            return
+        }
+        startCheckout("pro_year")
+    }
+
+    private fun startCheckout(plan: String) {
+        Uploader.event(this, "checkout_start")
+        Toast.makeText(this, "Открываю оплату…", Toast.LENGTH_SHORT).show()
+        Uploader.checkout(this, plan) { order, url ->
+            if (url != null) {
+                if (order != null) store.setPendingOrder(order)
+                openUrl(url)
+            } else {
+                Toast.makeText(this, "Не удалось открыть оплату. Попробуй позже.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun openUrl(u: String) {

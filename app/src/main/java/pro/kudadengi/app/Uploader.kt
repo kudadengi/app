@@ -83,6 +83,49 @@ object Uploader {
         }.start()
     }
 
+    /** Создаёт оплату подписки. onResult(orderId, confirmationUrl) на главном потоке; url=null при ошибке. */
+    fun checkout(ctx: Context, plan: String, onResult: (String?, String?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(null, null); return }
+        val device = anonId(ctx)
+        Thread {
+            var order: String? = null; var url: String? = null
+            try {
+                val resp = postForResponse("$base/billing/checkout", JSONObject().put("device", device).put("plan", plan))
+                if (resp != null) {
+                    val o = JSONObject(resp)
+                    order = o.optString("order_id").ifBlank { null }
+                    url = o.optString("confirmation_url").ifBlank { null }
+                }
+            } catch (e: Exception) { Log.w("Uploader", "checkout fail: ${e.message}") }
+            main.post { onResult(order, url) }
+        }.start()
+    }
+
+    /** Статус подписки с сервера. onResult(proUntilMs) на главном потоке; 0 если Pro неактивен. */
+    fun subStatus(ctx: Context, onResult: (Long) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(0L); return }
+        val device = anonId(ctx)
+        Thread {
+            var until = 0L
+            try {
+                val c = URL("$base/sub/status?device=$device").openConnection() as HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 8000
+                val code = c.responseCode
+                val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }
+                c.disconnect()
+                if (text != null) {
+                    val o = JSONObject(text)
+                    if (o.optBoolean("pro", false)) until = o.optLong("expires_ms", 0L)
+                }
+            } catch (e: Exception) { Log.w("Uploader", "substatus fail: ${e.message}") }
+            main.post { onResult(until) }
+        }.start()
+    }
+
     private fun post(url: String, body: JSONObject) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = "POST"

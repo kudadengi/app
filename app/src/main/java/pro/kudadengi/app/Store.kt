@@ -36,8 +36,17 @@ class Store(ctx: Context) {
     fun count(): Int = JSONArray(sp.getString("ops", "[]")).length()
 
     // --- Тариф (Free / Pro) ---
-    fun isPro(): Boolean = sp.getBoolean("pro", false)
-    fun setPro(v: Boolean) = sp.edit().putBoolean("pro", v).apply()
+    // Pro активен, если действует подписка с сервера (pro_until) ИЛИ включён dev-тумблер (тест без оплаты).
+    fun isPro(): Boolean = sp.getBoolean("dev_pro", false) || proUntil() > System.currentTimeMillis()
+    fun setPro(v: Boolean) = sp.edit().putBoolean("dev_pro", v).apply() // dev-тумблер (длинный тап по логотипу)
+    fun proUntil(): Long = sp.getLong("pro_until", 0L)
+    fun setProUntil(ms: Long) = sp.edit().putLong("pro_until", ms).apply() // истина с сервера /sub/status
+    fun proUntilHuman(): String =
+        if (proUntil() > 0) java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale("ru")).format(java.util.Date(proUntil())) else ""
+
+    // Заказ, по которому ждём оплату (чтобы после возврата из браузера опросить статус).
+    fun pendingOrder(): String? = sp.getString("pending_order", null)?.ifBlank { null }
+    fun setPendingOrder(id: String) = sp.edit().putString("pending_order", id).apply()
 
     /** Банк, за которым следим бесплатно (первый пойманный). */
     fun primaryBank(): String? = sp.getString("primary_bank", null)
