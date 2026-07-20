@@ -11,9 +11,11 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -145,6 +147,9 @@ class MainActivity : AppCompatActivity() {
 
         // Переключатель приватности — что уходит на анализ (виден всегда).
         col.addView(privacyRow())
+
+        // Аккаунт — опциональный вход/регистрация для сохранения Pro.
+        col.addView(accountRow())
 
         // Тариф: Pro — разбор по категориям (все банки) + AI-советник; Free — апселл на Pro.
         if (store.isPro()) {
@@ -430,6 +435,83 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Закрыть", null)
             .show()
+    }
+
+    // --- Аккаунт ---
+    private fun accountRow(): View {
+        val row = card()
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(18), dp(14), dp(18), dp(14))
+        (row.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
+        val l = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val email = store.accountEmail()
+        l.addView(text(if (email != null) "Аккаунт" else "Войти или зарегистрироваться", 15f, ink, bold = true))
+        l.addView(text(email ?: "Сохрани Pro на случай смены телефона", 13f, inkSoft).apply { maxLines = 1 })
+        row.addView(l)
+        val go = text("→", 18f, green, bold = true)
+        go.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        row.addView(go)
+        row.setOnClickListener { showAuthDialog() }
+        return row
+    }
+
+    private fun showAuthDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val emailIn = EditText(this).apply {
+            hint = "Почта"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText(store.accountEmail() ?: "")
+        }
+        val passIn = EditText(this).apply {
+            hint = "Пароль (6+ символов)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        box.addView(emailIn)
+        box.addView(passIn)
+        box.addView(text("Нужно, только чтобы сохранить Pro и восстановить его на другом телефоне. Приложение работает и без аккаунта.", 13f, inkSoft)
+            .also { it.setPadding(0, dp(12), 0, 0) })
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Аккаунт")
+            .setView(box)
+            .setPositiveButton("Войти", null)
+            .setNeutralButton("Регистрация", null)
+            .setNegativeButton("Отмена", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                doAuth("login", emailIn.text.toString(), passIn.text.toString(), dlg)
+            }
+            dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                doAuth("register", emailIn.text.toString(), passIn.text.toString(), dlg)
+            }
+        }
+        dlg.show()
+    }
+
+    private fun doAuth(mode: String, email: String, pass: String, dlg: AlertDialog) {
+        val e = email.trim()
+        if (!e.contains("@") || pass.length < 6) {
+            Toast.makeText(this, "Введи почту и пароль от 6 символов", Toast.LENGTH_SHORT).show()
+            return
+        }
+        Uploader.auth(this, mode, e, pass) { ok, err, until ->
+            if (ok) {
+                store.setAccountEmail(e)
+                if (until > 0) store.setProUntil(until)
+                dlg.dismiss()
+                Toast.makeText(this, if (until > 0) "Готово — Pro восстановлен" else "Готово, вошёл как $e", Toast.LENGTH_LONG).show()
+                render()
+            } else {
+                Toast.makeText(this, err ?: "Не получилось", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // --- AI-советник ---

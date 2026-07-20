@@ -48,6 +48,10 @@ class Store(ctx: Context) {
     fun pendingOrder(): String? = sp.getString("pending_order", null)?.ifBlank { null }
     fun setPendingOrder(id: String) = sp.edit().putString("pending_order", id).apply()
 
+    // Аккаунт (email). Опционально — нужен, чтобы сохранить/восстановить Pro на другом телефоне.
+    fun accountEmail(): String? = sp.getString("account_email", null)?.ifBlank { null }
+    fun setAccountEmail(e: String) = sp.edit().putString("account_email", e).apply()
+
     /** Банк, за которым следим бесплатно (первый пойманный). */
     fun primaryBank(): String? = sp.getString("primary_bank", null)
 
