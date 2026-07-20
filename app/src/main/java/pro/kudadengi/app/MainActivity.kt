@@ -57,17 +57,22 @@ class MainActivity : AppCompatActivity() {
             requestPostNotifications()
         }
         render()
-        // Синхронизируем подписку с сервером (в т.ч. после возврата из оплаты).
-        Uploader.subStatus(this) { until, status ->
-            val changed = until != store.proUntil() || status != store.lastSub()
-            store.setProUntil(until)
-            store.setLastSub(status)
-            if (until > 0 && store.pendingOrder() != null) {
-                store.setPendingOrder("")
-                Toast.makeText(this, "Pro активирован. Спасибо!", Toast.LENGTH_LONG).show()
-            }
-            if (changed) render()
+        // Синхронизируем подписку с сервером. Если ждём оплату — проверяем заказ напрямую
+        // (фолбэк на случай, если webhook от ЮKassa не дошёл), иначе обычный статус.
+        val pending = store.pendingOrder()
+        if (pending != null) Uploader.verifyPayment(this, pending) { u, s -> applySub(u, s) }
+        else Uploader.subStatus(this) { u, s -> applySub(u, s) }
+    }
+
+    private fun applySub(until: Long, status: String) {
+        val changed = until != store.proUntil() || status != store.lastSub()
+        store.setProUntil(until)
+        store.setLastSub(status)
+        if (until > 0 && store.pendingOrder() != null) {
+            store.setPendingOrder("")
+            Toast.makeText(this, "Pro активирован. Спасибо!", Toast.LENGTH_LONG).show()
         }
+        if (changed) render()
     }
 
     private fun render() {

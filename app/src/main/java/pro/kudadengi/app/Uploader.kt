@@ -128,6 +128,30 @@ object Uploader {
         }.start()
     }
 
+    /** Проверяет оплаченный заказ напрямую (фолбэк, если webhook не дошёл) и возвращает статус подписки. */
+    fun verifyPayment(ctx: Context, orderId: String, onResult: (Long, String) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(0L, ""); return }
+        val device = anonId(ctx)
+        Thread {
+            var until = 0L; var status = ""
+            try {
+                val c = URL("$base/billing/verify?device=$device&order_id=$orderId").openConnection() as HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 15000
+                val code = c.responseCode
+                val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }
+                c.disconnect()
+                if (text != null) {
+                    val o = JSONObject(text)
+                    status = o.optString("status", "")
+                    if (o.optBoolean("pro", false)) until = o.optLong("expires_ms", 0L)
+                }
+            } catch (e: Exception) { Log.w("Uploader", "verify fail: ${e.message}") }
+            main.post { onResult(until, status) }
+        }.start()
+    }
+
     /** Регистрация/вход. mode = "register" | "login". onResult(ok, errorOrNull, proUntilMs) на главном потоке. */
     fun auth(ctx: Context, mode: String, email: String, password: String, onResult: (Boolean, String?, Long, String?) -> Unit) {
         val base = BuildConfig.COLLECTOR_URL
