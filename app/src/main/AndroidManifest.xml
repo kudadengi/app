@@ -45,5 +45,14 @@
                 android:value="Мониторинг банковских уведомлений о тратах пользователя" />
         </service>
 
+        <!-- Ретеншн-луп: недельный пуш «нашли N ₽»; перепланирует себя после ребута. -->
+        <receiver
+            android:name=".InsightReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>

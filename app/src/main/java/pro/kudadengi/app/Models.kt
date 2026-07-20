@@ -34,3 +34,6 @@ data class Op(
         )
     }
 }
+
+/** Инсайт месяца для ретеншн-лупа «нашли N ₽»: потенциальная экономия + на чём. */
+data class Insight(val foundKopecks: Long, val topCategory: String, val topKopecks: Long, val subsKopecks: Long)

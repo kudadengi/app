@@ -128,6 +128,24 @@ class Store(ctx: Context) {
         return profile
     }
 
+    /**
+     * Инсайт месяца для ретеншн-лупа: потенциальная экономия = все подписки + 15% от топ-категории.
+     * Считается локально. null, если трат нет.
+     */
+    fun monthInsight(): Insight? {
+        val start = monthStart()
+        val exp = all().filter { it.ts >= start && it.amountKopecks < 0 }
+        if (exp.isEmpty()) return null
+        val byCat = exp.groupBy { Categorizer.categorize(it) }
+            .map { it.key to it.value.sumOf { op -> -op.amountKopecks } }
+            .sortedByDescending { it.second }
+        if (byCat.isEmpty()) return null
+        val subs = byCat.firstOrNull { it.first == "Подписки" }?.second ?: 0L
+        val top = byCat.first()
+        val found = subs + top.second * 15 / 100
+        return Insight(found, top.first, top.second, subs)
+    }
+
     // Heartbeat: время последнего полученного уведомления банка (даже нераспознанного).
     fun markSeen(ts: Long) = sp.edit().putLong("last_seen", ts).apply()
     fun lastSeen(): Long = sp.getLong("last_seen", 0L)

@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
         root.setBackgroundColor(bg)
         setContentView(root)
         Uploader.event(this, "open")
+        InsightReceiver.schedule(this) // недельный пуш «нашли N ₽»
     }
 
     override fun onResume() {
@@ -154,13 +155,22 @@ class MainActivity : AppCompatActivity() {
             }
             col.addView(adviceSection(monthKey()))
         } else if (ops.isNotEmpty()) {
-            val more = store.banksSeen().size > 1
-            col.addView(proCard(
-                if (more) "У тебя несколько банков" else "Собери все банки вместе",
-                if (more) "Бесплатно показываем один банк. Pro соберёт все твои карты в одну картину и включит AI-советник."
-                else "Pro покажет все твои банки вместе, разложит траты по категориям и подскажет, где утекают деньги.",
-                "Оформить Pro — $priceYear"
-            ) { openPro() })
+            val ins = store.monthInsight()
+            if (ins != null && ins.foundKopecks >= 30_000L) {
+                col.addView(proCard(
+                    "Нашли ~${rub(ins.foundKopecks)}, которые можно вернуть",
+                    "Больше всего уходит на «${ins.topCategory}». Pro (990 ₽/год) окупается первой же находкой — покажет все банки и разбор трат.",
+                    "Оформить Pro — $priceYear"
+                ) { openPro() })
+            } else {
+                val more = store.banksSeen().size > 1
+                col.addView(proCard(
+                    if (more) "У тебя несколько банков" else "Собери все банки вместе",
+                    if (more) "Бесплатно показываем один банк. Pro соберёт все твои карты в одну картину и включит AI-советник."
+                    else "Pro покажет все твои банки вместе, разложит траты по категориям и подскажет, где утекают деньги.",
+                    "Оформить Pro — $priceYear"
+                ) { openPro() })
+            }
         }
 
         if (ops.isEmpty()) {
