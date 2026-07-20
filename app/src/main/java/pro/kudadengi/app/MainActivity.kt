@@ -359,9 +359,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCheckout(plan: String) {
+        val email = store.accountEmail()
+        if (email.isNullOrBlank()) askEmailThenCheckout(plan) else doCheckout(plan, email)
+    }
+
+    // Чек 54-ФЗ обязателен → перед оплатой нужен email покупателя (он же сохранит Pro при смене телефона).
+    private fun askEmailThenCheckout(plan: String) {
+        val input = EditText(this).apply {
+            hint = "Почта для чека"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Куда прислать чек")
+            .setMessage("На эту почту придёт чек об оплате. Она же сохранит Pro, если сменишь телефон.")
+            .setView(box)
+            .setPositiveButton("Продолжить") { _, _ ->
+                val e = input.text.toString().trim()
+                if (e.length < 5 || !e.contains("@") || !e.substringAfterLast("@").contains(".")) {
+                    Toast.makeText(this, "Введите корректную почту", Toast.LENGTH_SHORT).show()
+                } else {
+                    store.setAccountEmail(e)
+                    doCheckout(plan, e)
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun doCheckout(plan: String, email: String) {
         Uploader.event(this, "checkout_start")
         Toast.makeText(this, "Открываю оплату…", Toast.LENGTH_SHORT).show()
-        Uploader.checkout(this, plan) { order, url ->
+        Uploader.checkout(this, plan, email) { order, url ->
             if (url != null) {
                 if (order != null) store.setPendingOrder(order)
                 openUrl(url)

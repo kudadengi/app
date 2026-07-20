@@ -83,8 +83,8 @@ object Uploader {
         }.start()
     }
 
-    /** Создаёт оплату подписки. onResult(orderId, confirmationUrl) на главном потоке; url=null при ошибке. */
-    fun checkout(ctx: Context, plan: String, onResult: (String?, String?) -> Unit) {
+    /** Создаёт оплату подписки. email нужен для чека 54-ФЗ. onResult(orderId, confirmationUrl) на главном потоке; url=null при ошибке. */
+    fun checkout(ctx: Context, plan: String, email: String, onResult: (String?, String?) -> Unit) {
         val base = BuildConfig.COLLECTOR_URL
         val main = Handler(Looper.getMainLooper())
         if (base.isBlank()) { onResult(null, null); return }
@@ -92,7 +92,8 @@ object Uploader {
         Thread {
             var order: String? = null; var url: String? = null
             try {
-                val resp = postForResponse("$base/billing/checkout", JSONObject().put("device", device).put("plan", plan))
+                val resp = postForResponse("$base/billing/checkout",
+                    JSONObject().put("device", device).put("plan", plan).put("email", email))
                 if (resp != null) {
                     val o = JSONObject(resp)
                     order = o.optString("order_id").ifBlank { null }
