@@ -3,18 +3,34 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// Релизная подпись: пароли и путь к keystore лежат в keystore.properties (вне git).
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) { keystoreProps.load(new FileInputStream(keystorePropsFile)) }
+
 android {
     namespace 'pro.kudadengi.app'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'pro.kudadengi.app'
         minSdk 26
-        targetSdk 34
+        targetSdk 35
         versionCode 1
-        versionName '0.1'
+        versionName '1.0'
         // Куда прототип шлёт события конверсии (пусто = не слать)
         buildConfigField "String", "COLLECTOR_URL", "\"https://kudadengi.pro/t\""
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
     }
 
     buildTypes {
@@ -23,6 +39,7 @@ android {
         }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.release
         }
     }
 

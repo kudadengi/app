@@ -6,3 +6,7 @@ local.properties
 captures/
 # собранный APK кладём отдельно, в git не тащим
 kuda-dengi.apk
+
+# релизный ключ подписи и пароли — НИКОГДА в git
+kudadengi-release.jks
+keystore.properties
