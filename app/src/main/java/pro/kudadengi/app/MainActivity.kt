@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -37,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private val orange = Color.parseColor("#FF7A3D")
     private val line = Color.parseColor("#EAE6DF")
     private val github = "https://github.com/kudadengi/app"
+    private var adviceLoading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +75,7 @@ class MainActivity : AppCompatActivity() {
 
         col.addView(card().apply {
             addView(bullet("Только чтение. Переводить деньги приложение не может."))
-            addView(bullet("Мерчанты и детали трат остаются на телефоне."))
+            addView(bullet("Ты сам решаешь, что уходит на анализ — можно и выключить."))
             addView(bullet("Код открыт — можно проверить, что мы только читаем."))
             addView(bullet("Отключить доступ можно в любой момент."))
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(20) })
@@ -94,6 +96,9 @@ class MainActivity : AppCompatActivity() {
     private fun mainScreen(): View {
         val col = column()
         col.addView(headerRow())
+
+        // Первый запуск: явное согласие на отправку данных для разбора (дефолт — Нормально).
+        if (!store.privacyChosen()) col.addView(consentCard())
 
         val ops = store.visibleOps()
         val spent = store.spentThisMonthKopecks()
@@ -126,6 +131,9 @@ class MainActivity : AppCompatActivity() {
             addView(text(if (ops.isEmpty()) "Ждём первое уведомление от банка…" else "Поймано операций: ${ops.size}", 14f, inkSoft))
         }.also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) })
 
+        // Переключатель приватности — что уходит на анализ (виден всегда).
+        col.addView(privacyRow())
+
         // Тариф: Pro — разбор по категориям (все банки) + AI-советник; Free — апселл на Pro.
         if (store.isPro()) {
             val byCat = store.spendByCategoryThisMonth()
@@ -133,7 +141,7 @@ class MainActivity : AppCompatActivity() {
                 col.addView(text("На что уходит · все банки", 15f, inkSoft, bold = true).also { it.setPadding(dp(4), dp(24), 0, dp(8)) })
                 col.addView(categoryCard(byCat))
             }
-            col.addView(proCard("AI-советник", "Скоро: разберём твои траты и подскажем, где сократить без боли.", null) {})
+            col.addView(adviceSection(monthKey()))
         } else if (ops.isNotEmpty()) {
             val more = store.banksSeen().size > 1
             col.addView(proCard(
@@ -318,6 +326,158 @@ class MainActivity : AppCompatActivity() {
         store.setPro(now)
         Toast.makeText(this, if (now) "Pro включён (тест)" else "Pro выключен", Toast.LENGTH_SHORT).show()
         render()
+    }
+
+    // --- Приватность ---
+    private val privacyLabels = arrayOf("Выключено", "Минимум", "Нормально")
+
+    private fun consentCard(): View {
+        val c = card().apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#EEF9F1")); cornerRadius = dp(18).toFloat()
+                setStroke(dp(1), Color.parseColor("#CDEBD7"))
+            }
+        }
+        c.addView(text("Как мы делаем разбор", 16f, ink, bold = true))
+        c.addView(text("Разбор трат считает наш сервер. Чтобы он был точным, по умолчанию приложение отправляет туда суммы и названия мест твоих покупок — только для анализа, без доступа к счёту. Это можно ужать до обезличенного минимума или выключить.", 14f, inkSoft)
+            .also { it.setPadding(0, dp(6), 0, dp(14)) })
+        c.addView(Button(this).apply {
+            text = "Оставить как есть"; textSize = 15f; isAllCaps = false
+            setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
+            background = GradientDrawable().apply { setColor(green); cornerRadius = dp(999).toFloat() }
+            setPadding(0, dp(12), 0, dp(12))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            setOnClickListener { store.markPrivacyChosen(); render() }
+        })
+        c.addView(linkText("Настроить приватность") { showPrivacyDialog() }.also { it.setPadding(0, dp(12), 0, 0) })
+        return c
+    }
+
+    private fun privacyRow(): View {
+        val row = card()
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(dp(18), dp(14), dp(18), dp(14))
+        (row.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
+        val l = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        l.addView(text("Данные на анализ", 15f, ink, bold = true))
+        l.addView(text(privacyLabels[store.analyticsLevel()], 13f, inkSoft))
+        row.addView(l)
+        val edit = text("Изменить ›", 14f, green, bold = true)
+        edit.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        row.addView(edit)
+        row.setOnClickListener { showPrivacyDialog() }
+        return row
+    }
+
+    private fun showPrivacyDialog() {
+        val items = arrayOf(
+            "Выключено — ничего не отправлять",
+            "Минимум — обезличенные суммы по категориям",
+            "Нормально — с названиями мест, лучший разбор"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Что уходит на анализ")
+            .setSingleChoiceItems(items, store.analyticsLevel()) { d, which ->
+                store.setAnalyticsLevel(which)
+                store.markPrivacyChosen()
+                d.dismiss()
+                render()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    // --- AI-советник ---
+    private fun monthKey(): String = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+
+    private fun adviceSection(month: String): View {
+        if (adviceLoading) return proCard("AI-советник", "Считаю твой разбор…", null) {}
+        if (store.analyticsLevel() == 0) {
+            return proCard("AI-советник выключен",
+                "Отправка данных выключена. Включи «Минимум» или «Нормально», чтобы получить разбор трат.",
+                "Настроить приватность") { showPrivacyDialog() }
+        }
+        val cached = store.cachedAdvice(month)
+        if (cached != null) {
+            return try { adviceCard(org.json.JSONObject(cached), month) }
+            catch (e: Exception) { adviceButtonCard(month) }
+        }
+        return adviceButtonCard(month)
+    }
+
+    private fun adviceButtonCard(month: String): View =
+        proCard("AI-советник",
+            "Разберу твои траты за месяц и подскажу, где сократить без боли.",
+            "Разобрать мои траты") { runAdvice(month) }
+
+    private fun runAdvice(month: String) {
+        if (store.spendByCategoryThisMonth().isEmpty()) {
+            Toast.makeText(this, "Пока нет трат за месяц для разбора", Toast.LENGTH_SHORT).show()
+            return
+        }
+        adviceLoading = true
+        render()
+        val profile = store.monthProfile(store.analyticsLevel() >= 2)
+        Uploader.requestAdvice(this, month, store.analyticsLevel(), profile) { res ->
+            adviceLoading = false
+            if (res != null) store.setCachedAdvice(month, res.toString())
+            else Toast.makeText(this, "Не получилось получить разбор. Попробуй позже.", Toast.LENGTH_SHORT).show()
+            render()
+        }
+    }
+
+    private fun adviceCard(a: org.json.JSONObject, month: String): View {
+        val c = card().apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(16) }
+        c.addView(text("AI-советник", 16f, ink, bold = true))
+        val summary = a.optString("summary")
+        if (summary.isNotBlank()) c.addView(text(summary, 15f, ink).also { it.setPadding(0, dp(8), 0, dp(2)) })
+
+        a.optJSONArray("findings")?.let { arr ->
+            for (i in 0 until arr.length()) c.addView(bulletDot(arr.optString(i)))
+        }
+        a.optJSONArray("recommendations")?.let { arr ->
+            if (arr.length() > 0) c.addView(text("Что сделать", 14f, inkSoft, bold = true).also { it.setPadding(0, dp(12), 0, dp(2)) })
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONObject(i) ?: continue
+                val saving = r.optLong("saving", 0)
+                val t = r.optString("text")
+                c.addView(bulletDot(if (saving > 0) "$t  (~${rub(saving)}/мес)" else t))
+            }
+        }
+        val total = a.optLong("total_saving", 0)
+        if (total > 0) c.addView(text("Можно вернуть до ${rub(total)}/мес", 16f, green, bold = true).also { it.setPadding(0, dp(12), 0, dp(6)) })
+
+        c.addView(Button(this).apply {
+            text = "Разобрать заново"; textSize = 14f; isAllCaps = false
+            setTextColor(green); setTypeface(null, Typeface.BOLD)
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(999).toFloat(); setStroke(dp(1), green) }
+            setPadding(0, dp(10), 0, dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(12) }
+            setOnClickListener { runAdvice(month) }
+        })
+        return c
+    }
+
+    private fun bulletDot(s: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val dot = text("•", 15f, green, bold = true)
+        dot.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { rightMargin = dp(10) }
+        row.addView(dot)
+        val t = text(s, 15f, ink)
+        t.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        row.addView(t)
+        return row
     }
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false, gravity: Int = Gravity.START): TextView =

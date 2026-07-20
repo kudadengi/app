@@ -1,6 +1,8 @@
 package pro.kudadengi.app
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import org.json.JSONObject
@@ -57,6 +59,30 @@ object Uploader {
         }.start()
     }
 
+    /**
+     * Запрос AI-разбора трат. Шлёт на сервер обезличенную сводку (profile) и уровень приватности,
+     * получает структурированный совет. Результат приходит в onResult на главном потоке (может быть null).
+     */
+    fun requestAdvice(ctx: Context, month: String, level: Int, profile: JSONObject, onResult: (JSONObject?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(null); return }
+        val device = anonId(ctx)
+        Thread {
+            var result: JSONObject? = null
+            try {
+                val body = JSONObject()
+                    .put("device", device).put("month", month)
+                    .put("level", level).put("profile", profile)
+                val resp = postForResponse("$base/advice", body)
+                if (resp != null) result = JSONObject(resp)
+            } catch (e: Exception) {
+                Log.w("Uploader", "advice fail: ${e.message}")
+            }
+            main.post { onResult(result) }
+        }.start()
+    }
+
     private fun post(url: String, body: JSONObject) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = "POST"
@@ -66,6 +92,21 @@ object Uploader {
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         c.responseCode
         c.disconnect()
+    }
+
+    /** POST с чтением тела ответа. readTimeout больше — LLM на сервере может думать. */
+    private fun postForResponse(url: String, body: JSONObject): String? {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.connectTimeout = 8000; c.readTimeout = 45000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)
+            ?.bufferedReader()?.use { it.readText() }
+        c.disconnect()
+        return if (code in 200..299) text else null
     }
 
     private fun sha256(s: String): String =

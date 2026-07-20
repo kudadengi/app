@@ -36,7 +36,7 @@ class NotificationListener : NotificationListenerService() {
 
         val category = Categorizer.categorize(op)
         Uploader.event(applicationContext, "op", JSONObject().put("bank", op.bank).put("dir", op.direction))
-        Uploader.sendAgg(applicationContext, op, category) // обезличенный агрегат
+        if (store.analyticsLevel() >= 1) Uploader.sendAgg(applicationContext, op, category) // Off — не шлём
         if (isFirst) Uploader.event(applicationContext, "first_op")
     }
 }

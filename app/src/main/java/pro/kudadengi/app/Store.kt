@@ -2,6 +2,7 @@ package pro.kudadengi.app
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -64,6 +65,58 @@ class Store(ctx: Context) {
             .groupBy { Categorizer.categorize(it) }
             .map { (cat, list) -> cat to list.sumOf { -it.amountKopecks } }
             .sortedByDescending { it.second }
+    }
+
+    // --- Приватность: сколько данных уходит на анализ ---
+    // 0 = Off (ничего), 1 = Минимум (обезличенно), 2 = Нормально (с мерчантами).
+    // Дефолт 2 — качество разбора напрямую влияет на удержание; пользователь может ужать/выключить.
+    fun analyticsLevel(): Int = sp.getInt("analytics_level", 2)
+    fun setAnalyticsLevel(v: Int) = sp.edit().putInt("analytics_level", v.coerceIn(0, 2)).apply()
+    fun privacyChosen(): Boolean = sp.getBoolean("privacy_chosen", false)
+    fun markPrivacyChosen() = sp.edit().putBoolean("privacy_chosen", true).apply()
+
+    // Кэш совета за месяц (чтобы не дёргать LLM на каждый показ)
+    fun cachedAdvice(month: String): String? = sp.getString("advice_$month", null)?.ifBlank { null }
+    fun setCachedAdvice(month: String, json: String) = sp.edit().putString("advice_$month", json).apply()
+
+    /**
+     * Обезличенная сводка трат за месяц для AI-советника.
+     * withMerchants — включать ли названия мерчантов (уровень «Нормально»). Всё считается на телефоне;
+     * наружу уходит только результат этой функции.
+     */
+    fun monthProfile(withMerchants: Boolean): JSONObject {
+        val start = monthStart()
+        val ops = all().filter { it.ts >= start }
+        val expenseOps = ops.filter { it.amountKopecks < 0 }
+        val income = ops.filter { it.amountKopecks > 0 }.sumOf { it.amountKopecks }
+        val expense = expenseOps.sumOf { -it.amountKopecks }
+
+        val catsArr = JSONArray()
+        expenseOps.groupBy { Categorizer.categorize(it) }
+            .map { (c, l) -> c to l.sumOf { -it.amountKopecks } }
+            .sortedByDescending { it.second }
+            .forEach { catsArr.put(JSONObject().put("name", it.first).put("amount", it.second)) }
+
+        val subsOps = expenseOps.filter { Categorizer.categorize(it) == "Подписки" }
+        val subs = JSONObject().put("count", subsOps.size).put("total", subsOps.sumOf { -it.amountKopecks })
+
+        val profile = JSONObject()
+            .put("income", income)
+            .put("expense", expense)
+            .put("op_count", expenseOps.size)
+            .put("by_category", catsArr)
+            .put("subscriptions", subs)
+
+        if (withMerchants) {
+            val mArr = JSONArray()
+            expenseOps.filter { it.merchant != null }
+                .groupBy { it.merchant!! }
+                .map { (m, l) -> m to l.sumOf { -it.amountKopecks } }
+                .sortedByDescending { it.second }.take(12)
+                .forEach { mArr.put(JSONObject().put("name", it.first).put("amount", it.second)) }
+            profile.put("top_merchants", mArr)
+        }
+        return profile
     }
 
     // Heartbeat: время последнего полученного уведомления банка (даже нераспознанного).
