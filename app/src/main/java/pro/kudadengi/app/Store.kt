@@ -36,9 +36,9 @@ class Store(ctx: Context) {
     fun count(): Int = JSONArray(sp.getString("ops", "[]")).length()
 
     // --- Тариф (Free / Pro) ---
-    // Pro активен, если действует подписка с сервера (pro_until) ИЛИ включён dev-тумблер (тест без оплаты).
-    fun isPro(): Boolean = sp.getBoolean("dev_pro", false) || proUntil() > System.currentTimeMillis()
-    fun setPro(v: Boolean) = sp.edit().putBoolean("dev_pro", v).apply() // dev-тумблер (длинный тап по логотипу)
+    // Pro активен, если действует подписка с сервера (pro_until). dev-тумблер работает ТОЛЬКО в debug-сборке.
+    fun isPro(): Boolean = (BuildConfig.DEBUG && sp.getBoolean("dev_pro", false)) || proUntil() > System.currentTimeMillis()
+    fun setPro(v: Boolean) = sp.edit().putBoolean("dev_pro", v).apply() // dev-тумблер (длинный тап по логотипу, только debug)
     fun proUntil(): Long = sp.getLong("pro_until", 0L)
     fun setProUntil(ms: Long) = sp.edit().putLong("pro_until", ms).apply() // истина с сервера /sub/status
     fun proUntilHuman(): String =
@@ -51,6 +51,14 @@ class Store(ctx: Context) {
     // Аккаунт (email). Опционально — нужен, чтобы сохранить/восстановить Pro на другом телефоне.
     fun accountEmail(): String? = sp.getString("account_email", null)?.ifBlank { null }
     fun setAccountEmail(e: String) = sp.edit().putString("account_email", e).apply()
+
+    // Токен сессии с сервера (на будущее; сейчас основная идентификация — device).
+    fun sessionToken(): String? = sp.getString("session_token", null)?.ifBlank { null }
+    fun setSessionToken(t: String?) = sp.edit().putString("session_token", t ?: "").apply()
+
+    /** Выход/удаление аккаунта: чистим локальные следы аккаунта и Pro (сами операции на телефоне остаются). */
+    fun clearAccount() = sp.edit()
+        .remove("account_email").remove("session_token").remove("pro_until").remove("last_sub").remove("pending_order").apply()
 
     // Последний статусный ответ сервера по подписке (none/expired/device_limit/active) — для UI.
     fun lastSub(): String = sp.getString("last_sub", "") ?: ""
@@ -86,8 +94,8 @@ class Store(ctx: Context) {
 
     // --- Приватность: сколько данных уходит на анализ ---
     // 0 = Off (ничего), 1 = Минимум (обезличенно), 2 = Нормально (с мерчантами).
-    // Дефолт 2 — качество разбора напрямую влияет на удержание; пользователь может ужать/выключить.
-    fun analyticsLevel(): Int = sp.getInt("analytics_level", 2)
+    // Дефолт 0 (Off) — opt-in: на сервер ничего не уходит, пока пользователь сам не включит.
+    fun analyticsLevel(): Int = sp.getInt("analytics_level", 0)
     fun setAnalyticsLevel(v: Int) = sp.edit().putInt("analytics_level", v.coerceIn(0, 2)).apply()
     fun privacyChosen(): Boolean = sp.getBoolean("privacy_chosen", false)
     fun markPrivacyChosen() = sp.edit().putBoolean("privacy_chosen", true).apply()

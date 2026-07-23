@@ -14,6 +14,20 @@ import java.util.Date
 import java.util.Locale
 
 /**
+ * Результат подтверждения кода (верификация почты или 2FA): выдана сессия.
+ *  - ok=true → устройство привязано, сессия выдана (token). proUntil>0 если Pro активен.
+ *  - deviceLimit=true → на аккаунте уже максимум устройств с Pro; сессия НЕ выдана.
+ */
+data class AuthResult(
+    val ok: Boolean,
+    val error: String?,
+    val proUntil: Long,
+    val status: String?,
+    val token: String?,
+    val deviceLimit: Boolean
+)
+
+/**
  * Отправка на бэкенд. Два канала, оба обезличенные:
  *  - event() — события воронки (open/perm_granted/...).
  *  - sendAgg() — агрегат операции для гибрид-модели: категория + сумма + день + направление.
@@ -152,27 +166,171 @@ object Uploader {
         }.start()
     }
 
-    /** Регистрация/вход. mode = "register" | "login". onResult(ok, errorOrNull, proUntilMs) на главном потоке. */
-    fun auth(ctx: Context, mode: String, email: String, password: String, onResult: (Boolean, String?, Long, String?) -> Unit) {
+    /**
+     * Регистрация. onResult(ok, errorOrNull). При ok сервер отправил код верификации на почту
+     * (сессия/токен НЕ выдаются, устройство НЕ привязано — нужно подтвердить код через verifyConfirm).
+     * Ошибка 409 если почта занята подтверждённым аккаунтом.
+     */
+    fun register(ctx: Context, email: String, password: String, onResult: (Boolean, String?) -> Unit) {
         val base = BuildConfig.COLLECTOR_URL
         val main = Handler(Looper.getMainLooper())
-        if (base.isBlank()) { onResult(false, "нет связи с сервером", 0L, null); return }
+        if (base.isBlank()) { onResult(false, "нет связи с сервером"); return }
         val device = anonId(ctx)
         Thread {
-            var ok = false; var err: String? = "Не удалось подключиться"; var until = 0L; var status: String? = null
+            var ok = false; var err: String? = "Не удалось подключиться"
             try {
                 val body = JSONObject().put("email", email).put("password", password).put("device", device)
-                val (code, text) = postWithCode("$base/auth/$mode", body)
+                val (code, text) = postWithCode("$base/auth/register", body)
                 if (text != null) {
                     val o = JSONObject(text)
-                    status = o.optString("status", null)
-                    if (code in 200..299 && o.optBoolean("ok", false)) {
-                        ok = true; err = null
-                        if (o.optBoolean("pro", false)) until = o.optLong("expires_ms", 0L)
-                    } else err = o.optString("error", "Ошибка ($code)")
+                    if (code in 200..299 && o.optBoolean("ok", false)) { ok = true; err = null }
+                    else err = o.optString("error", "Ошибка ($code)")
                 }
-            } catch (e: Exception) { Log.w("Uploader", "auth fail: ${e.message}") }
-            main.post { onResult(ok, err, until, status) }
+            } catch (e: Exception) { Log.w("Uploader", "register fail: ${e.message}") }
+            main.post { onResult(ok, err) }
+        }.start()
+    }
+
+    /** Подтверждение почты кодом при регистрации: привязывает устройство и выдаёт сессию. */
+    fun verifyConfirm(ctx: Context, email: String, code: String, onResult: (AuthResult) -> Unit) {
+        confirmCode(ctx, "/auth/verify/confirm", email, code, onResult)
+    }
+
+    /** Переотправка кода верификации. Сервер всегда отвечает ok (не раскрывает наличие аккаунта). */
+    fun verifyResend(ctx: Context, email: String, onResult: (Boolean) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(false); return }
+        Thread {
+            var ok = false
+            try {
+                val (code, _) = postWithCode("$base/auth/verify/resend", JSONObject().put("email", email))
+                ok = code in 200..299
+            } catch (e: Exception) { Log.w("Uploader", "resend fail: ${e.message}") }
+            main.post { onResult(ok) }
+        }.start()
+    }
+
+    /**
+     * Вход, шаг 1. onResult(ok, pending, errorOrNull).
+     *  - ok=true, pending="2fa" → пароль верный, код 2FA отправлен на почту → веди на OtpScreen(2fa).
+     *  - ok=false, pending="verify" → почта не подтверждена, код верификации переотправлен → веди на OtpScreen(verify).
+     *  - ok=false, pending=null → неверный пароль (401) или иная ошибка.
+     */
+    fun login(ctx: Context, email: String, password: String, onResult: (Boolean, String?, String?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(false, null, "нет связи с сервером"); return }
+        val device = anonId(ctx)
+        Thread {
+            var ok = false; var pending: String? = null; var err: String? = "Не удалось подключиться"
+            try {
+                val body = JSONObject().put("email", email).put("password", password).put("device", device)
+                val (code, text) = postWithCode("$base/auth/login", body)
+                if (text != null) {
+                    val o = JSONObject(text)
+                    pending = o.optString("pending", "").ifBlank { null }
+                    if (code in 200..299 && o.optBoolean("ok", false)) { ok = true; err = null }
+                    else err = o.optString("error", "Ошибка ($code)")
+                }
+            } catch (e: Exception) { Log.w("Uploader", "login fail: ${e.message}") }
+            main.post { onResult(ok, pending, err) }
+        }.start()
+    }
+
+    /** Вход, шаг 2: подтверждение 2FA-кода из письма. Выдаёт сессию. */
+    fun loginConfirm(ctx: Context, email: String, code: String, onResult: (AuthResult) -> Unit) {
+        confirmCode(ctx, "/auth/login/confirm", email, code, onResult)
+    }
+
+    // Общий обработчик подтверждения кода (verify/confirm и login/confirm возвращают одинаковый контракт).
+    private fun confirmCode(ctx: Context, path: String, email: String, code: String, onResult: (AuthResult) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(AuthResult(false, "нет связи с сервером", 0L, null, null, false)); return }
+        val device = anonId(ctx)
+        Thread {
+            var res = AuthResult(false, "Не удалось подключиться", 0L, null, null, false)
+            try {
+                val body = JSONObject().put("email", email).put("code", code).put("device", device)
+                val (c, text) = postWithCode("$base$path", body)
+                res = parseAuthResult(c, text)
+            } catch (e: Exception) { Log.w("Uploader", "confirm fail: ${e.message}") }
+            main.post { onResult(res) }
+        }.start()
+    }
+
+    private fun parseAuthResult(code: Int, text: String?): AuthResult {
+        if (text == null) return AuthResult(false, "Не удалось подключиться", 0L, null, null, false)
+        return try {
+            val o = JSONObject(text)
+            val status = o.optString("status", "").ifBlank { null }
+            val deviceLimit = status == "device_limit"
+            if (code in 200..299 && o.optBoolean("ok", false)) {
+                val until = if (o.optBoolean("pro", false)) o.optLong("expires_ms", 0L) else 0L
+                AuthResult(true, null, until, status, o.optString("token", "").ifBlank { null }, false)
+            } else {
+                AuthResult(false, o.optString("error", "Ошибка ($code)"), 0L, status, null, deviceLimit)
+            }
+        } catch (e: Exception) { AuthResult(false, "Ошибка ($code)", 0L, null, null, false) }
+    }
+
+    /** Удаление аккаунта/данных. С email+паролем — весь аккаунт; иначе только данные этого устройства. */
+    fun deleteAccount(ctx: Context, email: String?, password: String?, onResult: (Boolean, String?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(false, "нет связи с сервером"); return }
+        val device = anonId(ctx)
+        Thread {
+            var ok = false; var err: String? = "Не удалось подключиться"
+            try {
+                val body = JSONObject().put("device", device)
+                if (!email.isNullOrBlank()) body.put("email", email)
+                if (!password.isNullOrBlank()) body.put("password", password)
+                val (code, text) = postWithCode("$base/account/delete", body)
+                if (text != null) {
+                    val o = JSONObject(text)
+                    if (code in 200..299 && o.optBoolean("ok", false)) { ok = true; err = null }
+                    else err = o.optString("error", "Ошибка ($code)")
+                }
+            } catch (e: Exception) { Log.w("Uploader", "delete fail: ${e.message}") }
+            main.post { onResult(ok, err) }
+        }.start()
+    }
+
+    /** Сброс пароля, шаг 1: запросить код на почту. Сервер всегда отвечает ok (не раскрывает наличие аккаунта). */
+    fun resetRequest(ctx: Context, email: String, onResult: (Boolean, String?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(false, "нет связи с сервером"); return }
+        Thread {
+            var ok = false; var err: String? = "Не удалось подключиться"
+            try {
+                val (code, text) = postWithCode("$base/auth/reset/request", JSONObject().put("email", email))
+                if (code in 200..299) { ok = true; err = null }
+                else if (text != null) err = JSONObject(text).optString("error", "Ошибка ($code)")
+            } catch (e: Exception) { Log.w("Uploader", "reset req fail: ${e.message}") }
+            main.post { onResult(ok, err) }
+        }.start()
+    }
+
+    /** Сброс пароля, шаг 2: подтвердить код из письма и задать новый пароль. */
+    fun resetConfirm(ctx: Context, email: String, code: String, password: String, onResult: (Boolean, String?) -> Unit) {
+        val base = BuildConfig.COLLECTOR_URL
+        val main = Handler(Looper.getMainLooper())
+        if (base.isBlank()) { onResult(false, "нет связи с сервером"); return }
+        Thread {
+            var ok = false; var err: String? = "Не удалось подключиться"
+            try {
+                val body = JSONObject().put("email", email).put("token", code).put("password", password)
+                val (c, text) = postWithCode("$base/auth/reset/confirm", body)
+                if (text != null) {
+                    val o = JSONObject(text)
+                    if (c in 200..299 && o.optBoolean("ok", false)) { ok = true; err = null }
+                    else err = o.optString("error", "Ошибка ($c)")
+                }
+            } catch (e: Exception) { Log.w("Uploader", "reset confirm fail: ${e.message}") }
+            main.post { onResult(ok, err) }
         }.start()
     }
 

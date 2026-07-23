@@ -36,7 +36,8 @@ class NotificationListener : NotificationListenerService() {
 
         val category = Categorizer.categorize(op)
         Uploader.event(applicationContext, "op", JSONObject().put("bank", op.bank).put("dir", op.direction))
-        if (store.analyticsLevel() >= 1) Uploader.sendAgg(applicationContext, op, category) // Off — не шлём
+        // opt-in: обезличенный агрегат уходит только после явного выбора пользователя и не на уровне Off.
+        if (store.privacyChosen() && store.analyticsLevel() >= 1) Uploader.sendAgg(applicationContext, op, category)
         if (isFirst) Uploader.event(applicationContext, "first_op")
     }
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Тёмный фон окна (используется android:windowBackground до отрисовки Compose). -->
+    <color name="bg">#14140F</color>
+    <color name="card">#232320</color>
+    <color name="line">#33332E</color>
+</resources>
