@@ -54,12 +54,22 @@ app/src/main/
 
 ## Сборка
 
-Нужны JDK 17 и Android SDK (platform 34, build-tools 34).
+Нужны JDK 17, Gradle 8.7 и Android SDK (platform 35).
 
 ```bash
-./gradlew assembleDebug          # APK → app/build/outputs/apk/debug/app-debug.apk
+gradle assembleDebug             # APK → app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+### Подпись release-сборки
+
+Скопируй `keystore.properties.example` в `keystore.properties`, положи
+`kudadengi-release.jks` в корень проекта и заполни пароли и alias локально. Оба файла
+игнорируются Git.
+
+Ручной запуск workflow `Android` собирает подписанный release APK из GitHub Secrets:
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` и
+`ANDROID_KEY_PASSWORD`. Workflow только загружает APK как artifact и ничего не публикует.
 
 ## Как тестировать
 
